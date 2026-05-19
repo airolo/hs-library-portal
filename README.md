@@ -115,3 +115,20 @@ Role-based control:
 ```bash
 npm run build
 ```
+
+## Deploy to Vercel
+
+This app is ready for Vercel as a Vite SPA.
+
+1. Push the repository to GitHub.
+2. Import the repo into Vercel.
+3. Use these project settings:
+  - Build Command: `npm run build`
+  - Output Directory: `dist`
+4. Add these environment variables in the Vercel dashboard:
+  - `VITE_SUPABASE_URL`
+  - `VITE_SUPABASE_ANON_KEY`
+  - `VITE_SUPABASE_RESEARCH_BUCKET` if your bucket name is not `research-files`
+5. Deploy.
+
+The included [vercel.json](vercel.json) file adds a rewrite so React Router routes work on refresh and direct links.

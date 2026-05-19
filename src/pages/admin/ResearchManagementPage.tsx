@@ -55,6 +55,24 @@ export const ResearchManagementPage = () => {
   const [queueSearch, setQueueSearch] = useState('')
   const [importIsLoading, setImportIsLoading] = useState(false)
   const [importFeedback, setImportFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
+
+  const clearToastTimer = () => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current)
+      toastTimerRef.current = null
+    }
+  }
+
+  const showToast = (message: string) => {
+    clearToastTimer()
+    setToastMessage(message)
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null)
+      toastTimerRef.current = null
+    }, 3000)
+  }
 
   const load = async () => {
     const data = await researchService.list()
@@ -159,6 +177,7 @@ export const ResearchManagementPage = () => {
         type: 'success',
         message: `Imported ${importedCount} thesis ${suffix}.${skippedMessage}`,
       })
+      showToast('Uploaded Successfully')
     } catch (error) {
       setImportFeedback({
         type: 'error',
@@ -184,6 +203,7 @@ export const ResearchManagementPage = () => {
 
     return () => {
       mounted = false
+      clearToastTimer()
     }
   }, [])
 
@@ -208,6 +228,7 @@ export const ResearchManagementPage = () => {
       setAuthor('')
       setThesisCategory(DEFAULT_THESIS_CATEGORY)
       await load()
+      showToast('Uploaded Successfully')
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Failed to save research entry.')
     }
@@ -287,7 +308,12 @@ export const ResearchManagementPage = () => {
         <h2>Thesis Management</h2>
         <p>Upload and manage repository submissions.</p>
       </header>
-
+      
+      {toastMessage ? (
+        <div className="toast-notification" role="status" aria-live="polite">
+          {toastMessage}
+        </div>
+      ) : null}
       <Card
         title="Upload Research Entry"
         actions={

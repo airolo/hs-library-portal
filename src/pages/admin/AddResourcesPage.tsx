@@ -10,6 +10,7 @@ import { getExcelNumber, getExcelText, readExcelRows } from '../../utils/excelIm
 export const AddResourcesPage = () => {
   const [resources, setResources] = useState<LibraryResource[]>([])
   const importInputRef = useRef<HTMLInputElement>(null)
+  const toastTimerRef = useRef<number | null>(null)
   const [title, setTitle] = useState('')
   const [resourceType, setResourceType] = useState<'book' | 'journal'>('book')
   const [author, setAuthor] = useState('')
@@ -19,7 +20,6 @@ export const AddResourcesPage = () => {
   const [availableCopies, setAvailableCopies] = useState(1)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState(false)
   const [editingItem, setEditingItem] = useState<LibraryResource | null>(null)
   const [editTitle, setEditTitle] = useState('')
   const [editResourceType, setEditResourceType] = useState<'book' | 'journal'>('book')
@@ -34,6 +34,23 @@ export const AddResourcesPage = () => {
   const [inventoryType, setInventoryType] = useState<'' | 'book' | 'journal'>('')
   const [importIsLoading, setImportIsLoading] = useState(false)
   const [importFeedback, setImportFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
+
+  const clearToastTimer = () => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current)
+      toastTimerRef.current = null
+    }
+  }
+
+  const showToast = (message: string) => {
+    clearToastTimer()
+    setToastMessage(message)
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null)
+      toastTimerRef.current = null
+    }, 3000)
+  }
 
   const load = async () => {
     const data = await resourceService.list()
@@ -54,6 +71,7 @@ export const AddResourcesPage = () => {
 
     return () => {
       mounted = false
+      clearToastTimer()
     }
   }, [])
 
@@ -66,7 +84,6 @@ export const AddResourcesPage = () => {
     setTotalCopies(1)
     setAvailableCopies(1)
     setError(null)
-    setSuccess(false)
   }
 
   const openImportDialog = () => {
@@ -138,6 +155,7 @@ export const AddResourcesPage = () => {
         type: 'success',
         message: `Imported ${importedCount} ${suffix}.${skippedMessage}`,
       })
+      showToast('Uploaded Successfully')
     } catch (error) {
       setImportFeedback({
         type: 'error',
@@ -151,7 +169,6 @@ export const AddResourcesPage = () => {
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError(null)
-    setSuccess(false)
     setIsLoading(true)
 
     try {
@@ -168,9 +185,9 @@ export const AddResourcesPage = () => {
 
       await resourceService.create(payload)
 
-      setSuccess(true)
       resetForm()
       await load()
+      showToast('Uploaded Successfully')
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to save resource'
       setError(message)
@@ -257,6 +274,12 @@ export const AddResourcesPage = () => {
         <p>Add and manage books or journals for the library catalog.</p>
       </header>
 
+      {toastMessage ? (
+        <div className="toast-notification" role="status" aria-live="polite">
+          {toastMessage}
+        </div>
+      ) : null}
+
       <Card
         title="Add New Resource"
         actions={
@@ -278,7 +301,6 @@ export const AddResourcesPage = () => {
           </div>
         ) : null}
         {error && <div className="error-message">{error}</div>}
-        {success && <div className="success-message">Resource saved successfully!</div>}
         <p style={{ fontSize: '0.875rem', color: '#666', marginBottom: '1rem', lineHeight: 1.5 }}>
           <strong>Excel Format:</strong> Your file should have columns: <code>Title</code>, <code>Type</code> (Book/Journal), <code>Author</code>, <code>Call Number</code>, <code>Copyright</code>, <code>Total Copies</code>, and <code>Available Copies</code>.
         </p>
