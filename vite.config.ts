@@ -1,7 +1,14 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  test: {
+    // The modules under test (excelImport, the PostgREST sanitizer) are pure
+    // logic, so no DOM is needed and the suite stays fast.
+    environment: 'node',
+    include: ['src/**/*.test.ts'],
+  },
 })
