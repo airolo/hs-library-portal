@@ -17,16 +17,6 @@ export interface Announcement {
   created_at: string
 }
 
-export interface AttendanceLog {
-  id: string
-  student_id: string
-  date: string
-  time_in: string | null
-  time_out: string | null
-  source: 'manual' | 'qr'
-  created_at: string
-}
-
 export interface ResearchItem {
   id: string
   title: string
@@ -66,19 +56,6 @@ export interface LibraryResource {
   created_at: string
 }
 
-export interface ResourceBorrowTransaction {
-  id: string
-  resource_id: string
-  student_id: string
-  borrowed_at: string
-  due_at: string | null
-  returned_at: string | null
-  status: 'borrowed' | 'returned' | 'overdue'
-  created_at: string
-  library_resources?: Pick<LibraryResource, 'title' | 'resource_type' | 'author'>
-  profiles?: Pick<Profile, 'full_name' | 'program'>
-}
-
 export interface FeedbackReport {
   id: string
   student_id: string
@@ -88,5 +65,5 @@ export interface FeedbackReport {
   admin_response: string | null
   created_at: string
   updated_at: string
-  profiles?: Pick<Profile, 'full_name' | 'program'>
+  profiles: Pick<Profile, 'full_name' | 'program'> | null
 }
