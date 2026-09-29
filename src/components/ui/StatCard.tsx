@@ -1,15 +1,19 @@
-import { Card } from './Card'
-
 interface StatCardProps {
   label: string
   value: string | number
-  helper?: string
+  /** True while the real figure has not loaded yet. */
+  loading?: boolean
 }
 
-export const StatCard = ({ label, value, helper }: StatCardProps) => (
-  <Card className="stat-card">
+/**
+ * The value is a <p>, not a heading. It used to render as <h2>, which promoted
+ * a statistic above the card title and inverted the document outline.
+ */
+export const StatCard = ({ label, value, loading = false }: StatCardProps) => (
+  <div className="card stat-card">
     <p className="stat-label">{label}</p>
-    <h2>{value}</h2>
-    {helper ? <p className="stat-helper">{helper}</p> : null}
-  </Card>
+    <p className="stat-value" aria-busy={loading}>
+      {loading ? '--' : value}
+    </p>
+  </div>
 )

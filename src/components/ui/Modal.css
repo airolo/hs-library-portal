@@ -56,6 +56,21 @@
   flex: 1;
 }
 
+/*
+ * When the dialog owns a form, the form becomes the flex child instead of the
+ * body, so the body keeps scrolling and the footer stays pinned.
+ */
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.modal-content:focus {
+  outline: none;
+}
+
 .modal-footer {
   padding: 1rem 1.25rem;
   border-top: 1px solid var(--line);
