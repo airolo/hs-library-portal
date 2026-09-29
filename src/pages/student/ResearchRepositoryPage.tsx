@@ -1,80 +1,42 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { AuthorCell } from '../../components/ui/AuthorCell'
 import { Card } from '../../components/ui/Card'
 import { DataTable } from '../../components/ui/DataTable'
+import { useAsyncData } from '../../hooks/useAsyncData'
+import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { researchService } from '../../services/libraryService'
 import type { ResearchItem } from '../../types/domain'
 
-const renderAuthorVertical = (author: string) => {
-  const commaSeparatedAuthors = author
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-
-  const lines =
-    commaSeparatedAuthors.length > 1
-      ? commaSeparatedAuthors
-      : (() => {
-          const words = author.trim().split(/\s+/).filter(Boolean)
-          if (words.length <= 2) return [author]
-          const splitAt = Math.ceil(words.length / 2)
-          return [words.slice(0, splitAt).join(' '), words.slice(splitAt).join(' ')]
-        })()
-
-  return (
-    <span className="author-wrap">
-      {lines.map((line, index) => (
-        <span key={`${line}-${index}`}>{line}</span>
-      ))}
-    </span>
-  )
-}
-
 export const ResearchRepositoryPage = () => {
-  const [items, setItems] = useState<ResearchItem[]>([])
   const [query, setQuery] = useState('')
   const [thesisCategory, setThesisCategory] = useState<'' | ResearchItem['thesis_category']>('')
-  const [year, setYear] = useState<number | ''>('')
+  const [yearInput, setYearInput] = useState('')
 
-  useEffect(() => {
-    let mounted = true
+  const debouncedQuery = useDebouncedValue(query, 300)
 
-    const initialize = async () => {
-      const data = await researchService.list({ status: 'approved' })
-      if (mounted) {
-        const sorted = [...data].sort((a, b) => a.title.localeCompare(b.title))
-        setItems(sorted)
-      }
-    }
+  // `yearInput` is a string, so "0" stays distinguishable from "not set". The
+  // previous `year || undefined` silently dropped a 0 and showed unfiltered
+  // results while the input still displayed a value.
+  const year =
+    yearInput.trim() !== '' && Number.isFinite(Number(yearInput)) ? Number(yearInput) : undefined
 
-    void initialize()
-
-    return () => {
-      mounted = false
-    }
-  }, [])
-
-  useEffect(() => {
-    let mounted = true
-
-    const loadFiltered = async () => {
-      const data = await researchService.list({
-        query: query || undefined,
-        year: year || undefined,
+  const { data, loading, error, reload } = useAsyncData(
+    async () => {
+      const rows = await researchService.list({
+        query: debouncedQuery || undefined,
+        year,
+        // Students only ever see approved entries; the RLS policy enforces this
+        // too, but filtering here keeps the request small.
         status: 'approved',
         thesisCategory: thesisCategory || undefined,
       })
-      if (mounted) {
-        const sorted = [...data].sort((a, b) => a.title.localeCompare(b.title))
-        setItems(sorted)
-      }
-    }
+      return [...rows].sort((a, b) => a.title.localeCompare(b.title))
+    },
+    `research|${debouncedQuery}|${year ?? ''}|${thesisCategory}`,
+    'The research repository could not be loaded.',
+  )
 
-    void loadFiltered()
-
-    return () => {
-      mounted = false
-    }
-  }, [query, thesisCategory, year])
+  const items = data ?? []
 
   return (
     <div className="page-grid">
@@ -86,8 +48,13 @@ export const ResearchRepositoryPage = () => {
       <Card title="Filters">
         <div className="filters-grid">
           <label>
-            Search 
-            <input value={query} onChange={(event) => setQuery(event.target.value)} />
+            Search by title, author, or abstract
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Start typing to search"
+            />
           </label>
           <label>
             Category
@@ -105,10 +72,10 @@ export const ResearchRepositoryPage = () => {
             Year
             <input
               type="number"
-              min={2000}
+              min={1900}
               max={2100}
-              value={year}
-              onChange={(event) => setYear(event.target.value ? Number(event.target.value) : '')}
+              value={yearInput}
+              onChange={(event) => setYearInput(event.target.value)}
             />
           </label>
         </div>
@@ -117,15 +84,27 @@ export const ResearchRepositoryPage = () => {
       <Card title="Research Repository">
         <div className="table-scroll-y">
           <DataTable
-            headers={['Title', 'Category', 'Author/s', 'Year']}
-            rows={items.map((item) => [
-              item.title,
-              item.thesis_category,
-              renderAuthorVertical(item.author),
-              item.year,
-            ])}
+            columns={['Title', 'Category', 'Author/s', 'Year']}
+            rows={items.map((item) => ({
+              key: item.id,
+              cells: [
+                item.title,
+                item.thesis_category,
+                <AuthorCell key="author" author={item.author} stacked />,
+                item.year,
+              ],
+            }))}
+            caption="Research repository"
+            loading={loading}
+            error={error}
+            emptyMessage="No research materials match these filters."
           />
         </div>
+        {error ? (
+          <button type="button" className="btn outline" onClick={reload}>
+            Try again
+          </button>
+        ) : null}
       </Card>
     </div>
   )

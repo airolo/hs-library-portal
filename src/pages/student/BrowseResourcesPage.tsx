@@ -1,88 +1,51 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { AuthorCell } from '../../components/ui/AuthorCell'
 import { Card } from '../../components/ui/Card'
 import { DataTable } from '../../components/ui/DataTable'
-import { Modal } from '../../components/ui/Modal'
+import { useAsyncData } from '../../hooks/useAsyncData'
+import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { resourceService } from '../../services/libraryService'
 import type { LibraryResource } from '../../types/domain'
 
-const renderAuthorCell = (author: string) => {
-  const words = author.trim().split(/\s+/)
-
-  if (words.length <= 3) {
-    return <span className="author-wrap">{author || '-'}</span>
-  }
-
-  const splitAt = Math.ceil(words.length / 2)
-  const lineOne = words.slice(0, splitAt).join(' ')
-  const lineTwo = words.slice(splitAt).join(' ')
-
-  return (
-    <span className="author-wrap">
-      <span>{lineOne}</span>
-      <span>{lineTwo}</span>
-    </span>
-  )
-}
-
 export const BrowseResourcesPage = () => {
-  const [resources, setResources] = useState<LibraryResource[]>([])
-  const [selectedResource, setSelectedResource] = useState<LibraryResource | null>(null)
   const [search, setSearch] = useState('')
   const [resourceType, setResourceType] = useState<'' | 'book' | 'journal'>('')
 
-  useEffect(() => {
-    let mounted = true
+  // Without debouncing every keystroke fired its own query, and a slow earlier
+  // response could land after a newer one and show results for the wrong term.
+  const debouncedSearch = useDebouncedValue(search, 300)
 
-    const initialize = async () => {
-      const resourceData = await resourceService.list()
-
-      if (!mounted) {
-        return
-      }
-
-      setResources(resourceData)
-    }
-
-    void initialize()
-
-    return () => {
-      mounted = false
-    }
-  }, [])
-
-  useEffect(() => {
-    let mounted = true
-
-    const loadFiltered = async () => {
-      const resourceData = await resourceService.list({
-        query: search || undefined,
+  // One query for the page instead of the previous two effects, which both ran
+  // on mount and issued an identical duplicate request.
+  const { data, loading, error, reload } = useAsyncData(
+    () =>
+      resourceService.list({
+        query: debouncedSearch || undefined,
         resourceType: resourceType || undefined,
-      })
+      }),
+    `resources|${debouncedSearch}|${resourceType}`,
+    'The catalogue could not be loaded.',
+  )
 
-      if (mounted) {
-        setResources(resourceData)
-      }
-    }
-
-    void loadFiltered()
-
-    return () => {
-      mounted = false
-    }
-  }, [search, resourceType])
+  const resources = data ?? []
 
   return (
     <div className="page-grid">
       <header>
-        <h2>Book/Journals </h2>
+        <h2>Books and Journals</h2>
         <p>View books and journals available in OPAC and newly uploaded collections.</p>
       </header>
 
       <Card title="Catalog Filters">
         <div className="filters-grid">
           <label>
-            Search 
-            <input value={search} onChange={(event) => setSearch(event.target.value)} />
+            Search by title, author, call number, or copyright
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Start typing to search"
+            />
           </label>
           <label>
             Type
@@ -101,53 +64,30 @@ export const BrowseResourcesPage = () => {
       <Card title="Books/Journals Available Catalog">
         <div className="table-scroll-y">
           <DataTable
-            headers={[
-              'Title',
-              'Type',
-              'Author',
-              'Call Number',
-              'Copyright',
-              'Copies',
-              
-            ]}
-            rows={resources.map((item) => [
-              item.title,
-              item.resource_type,
-              renderAuthorCell(item.author),
-              item.call_number || '-',
-              item.copyright || '-',
-              `${item.available_copies}/${item.total_copies}`,
-             
-            ])}
+            columns={['Title', 'Type', 'Author', 'Call Number', 'Copyright', 'Copies']}
+            rows={resources.map((item: LibraryResource) => ({
+              key: item.id,
+              cells: [
+                item.title,
+                item.resource_type,
+                <AuthorCell key="author" author={item.author} />,
+                item.call_number || '-',
+                item.copyright || '-',
+                `${item.available_copies}/${item.total_copies}`,
+              ],
+            }))}
+            caption="Library catalogue"
+            loading={loading}
+            error={error}
+            emptyMessage="No books or journals match these filters."
           />
         </div>
+        {error ? (
+          <button type="button" className="btn outline" onClick={reload}>
+            Try again
+          </button>
+        ) : null}
       </Card>
-
-      <Modal
-        isOpen={!!selectedResource}
-        title={selectedResource?.title ?? ''}
-        onClose={() => setSelectedResource(null)}
-      >
-        {selectedResource && (
-          <div style={{ display: 'grid', gap: '1rem' }}>
-            <div>
-              <strong>Type:</strong> {selectedResource.resource_type}
-            </div>
-            <div>
-              <strong>Author:</strong> {selectedResource.author}
-            </div>
-            <div>
-              <strong>Call Number:</strong> {selectedResource.call_number || '-'}
-            </div>
-            <div>
-              <strong>Copyright:</strong> {selectedResource.copyright || '-'}
-            </div>
-            <div>
-              <strong>Copies:</strong> {selectedResource.available_copies}/{selectedResource.total_copies}
-            </div>
-          </div>
-        )}
-      </Modal>
     </div>
   )
 }

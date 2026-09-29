@@ -1,163 +1,167 @@
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ActionIconButton } from '../../components/ui/ActionIconButton'
 import { Card } from '../../components/ui/Card'
+import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal'
 import { DataTable } from '../../components/ui/DataTable'
 import { Modal } from '../../components/ui/Modal'
+import { useAsyncData } from '../../hooks/useAsyncData'
+import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { requestService } from '../../services/libraryService'
 import type { ResourceRequest } from '../../types/domain'
+import { formatDateTime, getErrorMessage } from '../../utils/format'
+import { getRequestStatusBadgeClass, getRequestStatusLabel } from '../../utils/labels'
 
 interface RequestRow extends ResourceRequest {
-  profiles: { full_name: string; program: string | null }
+  profiles: { full_name: string; program: string | null } | null
 }
 
+const ALL_STATUSES: ResourceRequest['status'][] = ['pending', 'approved', 'rejected', 'fulfilled']
+
 export const RequestManagementPage = () => {
-  const [requests, setRequests] = useState<RequestRow[]>([])
+  const { data, loading, error, reload } = useAsyncData(
+    () => requestService.listAll(),
+    'all-requests',
+    'Suggestions could not be loaded.',
+  )
+
   const [actionItem, setActionItem] = useState<RequestRow | null>(null)
   const [actionStatus, setActionStatus] = useState<ResourceRequest['status'] | null>(null)
   const [actionAdminNote, setActionAdminNote] = useState('')
   const [actionIsLoading, setActionIsLoading] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+
   const [queueSearch, setQueueSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(queueSearch, 300)
+
   const [editingItem, setEditingItem] = useState<RequestRow | null>(null)
   const [editStatus, setEditStatus] = useState<ResourceRequest['status']>('approved')
   const [editAdminNote, setEditAdminNote] = useState('')
   const [editIsLoading, setEditIsLoading] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
+
   const [deletingItem, setDeletingItem] = useState<RequestRow | null>(null)
   const [deleteIsLoading, setDeleteIsLoading] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
-  const load = async () => {
-    const data = await requestService.listAll()
-    setRequests(data as RequestRow[])
-  }
+  const requests = useMemo(() => data ?? [], [data])
 
-  useEffect(() => {
-    let mounted = true
+  const filteredRequests = useMemo(() => {
+    const term = debouncedSearch.trim().toLowerCase()
+    if (!term) return requests
 
-    const initialize = async () => {
-      const data = await requestService.listAll()
-      if (mounted) {
-        setRequests(data as RequestRow[])
-      }
-    }
-
-    void initialize()
-
-    return () => {
-      mounted = false
-    }
-  }, [])
+    return requests.filter((item) =>
+      [
+        item.profiles?.full_name || '',
+        item.profiles?.program || '',
+        item.title,
+        item.resource_type,
+        item.details || '',
+        item.status,
+        item.admin_notes || '',
+      ].some((value) => value.toLowerCase().includes(term)),
+    )
+  }, [debouncedSearch, requests])
 
   const openActionModal = (item: RequestRow, status: ResourceRequest['status']) => {
     setActionItem(item)
     setActionStatus(status)
     setActionAdminNote(item.admin_notes || '')
+    setActionError(null)
   }
 
   const closeActionModal = () => {
-    if (actionIsLoading) {
-      return
-    }
-
+    if (actionIsLoading) return
     setActionItem(null)
     setActionStatus(null)
     setActionAdminNote('')
+    setActionError(null)
   }
 
   const saveAction = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!actionItem || !actionStatus) return
 
-    if (!actionItem || !actionStatus) {
+    setActionError(null)
+    setActionIsLoading(true)
+
+    try {
+      // An empty textarea sends undefined, which leaves the existing note in
+      // place rather than overwriting it with a canned sentence.
+      await requestService.updateStatus(
+        actionItem.id,
+        actionStatus,
+        actionAdminNote.trim() || undefined,
+      )
+    } catch (saveCause) {
+      // Without this, the loading flag stayed true and the modal could not be
+      // dismissed by any means: the close handler early-returns on that flag.
+      setActionError(getErrorMessage(saveCause, 'Failed to update the request.'))
+      setActionIsLoading(false)
       return
     }
 
-    setActionIsLoading(true)
-
-    const trimmedNote = actionAdminNote.trim()
-    const fallbackNote = actionStatus === 'approved' ? 'Request approved by admin.' : 'Request rejected by admin.'
-    const adminNote = trimmedNote || fallbackNote
-
-    await requestService.updateStatus(actionItem.id, actionStatus, adminNote)
     setActionItem(null)
     setActionStatus(null)
     setActionAdminNote('')
     setActionIsLoading(false)
-    await load()
+    reload()
   }
 
   const openEditModal = (item: RequestRow) => {
     setEditingItem(item)
     setEditStatus(item.status)
     setEditAdminNote(item.admin_notes || '')
+    setEditError(null)
   }
 
   const closeEditModal = () => {
-    if (editIsLoading) {
-      return
-    }
+    if (editIsLoading) return
     setEditingItem(null)
-    setEditStatus('approved')
-    setEditAdminNote('')
+    setEditError(null)
   }
 
   const saveEdit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!editingItem) return
 
-    if (!editingItem) {
-      return
-    }
-
+    setEditError(null)
     setEditIsLoading(true)
 
-    const trimmedNote = editAdminNote.trim()
-    const fallbackNote = editStatus === 'approved' ? 'Request approved by admin.' : 'Request rejected by admin.'
-
-    await requestService.updateStatus(editingItem.id, editStatus, trimmedNote || fallbackNote)
-    setEditingItem(null)
-    setEditStatus('approved')
-    setEditAdminNote('')
-    setEditIsLoading(false)
-    await load()
-  }
-
-  const openDeleteModal = (item: RequestRow) => {
-    setDeletingItem(item)
-  }
-
-  const closeDeleteModal = () => {
-    if (deleteIsLoading) {
+    try {
+      await requestService.updateStatus(
+        editingItem.id,
+        editStatus,
+        editAdminNote.trim() || undefined,
+      )
+    } catch (saveCause) {
+      setEditError(getErrorMessage(saveCause, 'Failed to update the request.'))
+      setEditIsLoading(false)
       return
     }
-    setDeletingItem(null)
+
+    setEditingItem(null)
+    setEditIsLoading(false)
+    reload()
   }
 
   const confirmDelete = async () => {
-    if (!deletingItem) {
+    if (!deletingItem) return
+
+    setDeleteIsLoading(true)
+    setDeleteError(null)
+
+    try {
+      await requestService.remove(deletingItem.id)
+    } catch (deleteCause) {
+      setDeleteError(getErrorMessage(deleteCause, 'Failed to delete the request.'))
+      setDeleteIsLoading(false)
       return
     }
 
-    setDeleteIsLoading(true)
-    await requestService.remove(deletingItem.id)
     setDeletingItem(null)
     setDeleteIsLoading(false)
-    await load()
+    reload()
   }
-
-  const filteredRequests = requests.filter((item) => {
-    const normalizedSearch = queueSearch.trim().toLowerCase()
-
-    if (!normalizedSearch) {
-      return true
-    }
-
-    return [
-      item.profiles?.full_name || '',
-      item.profiles?.program || '',
-      item.title,
-      item.resource_type,
-      item.details || '',
-      item.status,
-      item.admin_notes || '',
-    ].some((value) => value.toLowerCase().includes(normalizedSearch))
-  })
 
   return (
     <div className="page-grid">
@@ -171,6 +175,7 @@ export const RequestManagementPage = () => {
           <label>
             Search
             <input
+              type="search"
               value={queueSearch}
               onChange={(event) => setQueueSearch(event.target.value)}
               placeholder="Search student, program, title, type, details, status"
@@ -179,43 +184,73 @@ export const RequestManagementPage = () => {
         </div>
         <div className="table-scroll-y">
           <DataTable
-            headers={['Student', 'Program', 'Title', 'Type', 'Details', 'Status', 'Admin Notes', 'Actions']}
-            rows={filteredRequests.map((item) => [
-              item.profiles?.full_name || '-',
-              item.profiles?.program || '-',
-              item.title,
-              item.resource_type,
-              item.details || '-',
-              item.status,
-              item.admin_notes || '-',
-              <div className="table-actions actions-nowrap" key={item.id}>
-                {item.status === 'pending' ? (
-                  <>
-                    <ActionIconButton
-                      icon="approve"
-                      label="Approve"
-                      onClick={() => openActionModal(item, 'approved')}
-                    />
-                    <ActionIconButton
-                      icon="reject"
-                      label="Reject"
-                      variant="outline"
-                      onClick={() => openActionModal(item, 'rejected')}
-                    />
-                  </>
-                ) : (
-                  <>
-                    <ActionIconButton icon="edit" label="Edit" onClick={() => openEditModal(item)} />
-                    <ActionIconButton
-                      icon="delete"
-                      label="Delete"
-                      variant="danger"
-                      onClick={() => openDeleteModal(item)}
-                    />
-                  </>
-                )}
-              </div>,
-            ])}
+            columns={[
+              'Date',
+              'Student',
+              'Program',
+              'Title',
+              'Type',
+              'Details',
+              'Status',
+              'Admin Notes',
+              'Actions',
+            ]}
+            rows={filteredRequests.map((item) => ({
+              key: item.id,
+              cells: [
+                formatDateTime(item.created_at),
+                item.profiles?.full_name || '-',
+                item.profiles?.program || '-',
+                item.title,
+                item.resource_type,
+                item.details || '-',
+                <span
+                  key="status"
+                  className={`status-badge ${getRequestStatusBadgeClass(item.status)}`}
+                >
+                  {getRequestStatusLabel(item.status)}
+                </span>,
+                item.admin_notes || '-',
+                <div key="actions" className="table-actions actions-nowrap">
+                  {item.status === 'pending' ? (
+                    <>
+                      <ActionIconButton
+                        icon="approve"
+                        label={`Approve ${item.title}`}
+                        onClick={() => openActionModal(item, 'approved')}
+                      />
+                      <ActionIconButton
+                        icon="reject"
+                        label={`Reject ${item.title}`}
+                        variant="outline"
+                        onClick={() => openActionModal(item, 'rejected')}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <ActionIconButton
+                        icon="edit"
+                        label={`Edit ${item.title}`}
+                        onClick={() => openEditModal(item)}
+                      />
+                      <ActionIconButton
+                        icon="delete"
+                        label={`Delete ${item.title}`}
+                        variant="danger"
+                        onClick={() => {
+                          setDeleteError(null)
+                          setDeletingItem(item)
+                        }}
+                      />
+                    </>
+                  )}
+                </div>,
+              ],
+            }))}
+            caption="Book and journal suggestions"
+            loading={loading}
+            error={error}
+            emptyMessage="No suggestions match this search."
           />
         </div>
       </Card>
@@ -224,47 +259,36 @@ export const RequestManagementPage = () => {
         isOpen={!!actionItem && !!actionStatus}
         title={actionStatus === 'approved' ? 'Approve Request' : 'Reject Request'}
         onClose={closeActionModal}
-        footer={
-          <div className="modal-actions">
-            <button
-              type="button"
-              className="btn outline"
-              onClick={closeActionModal}
-              disabled={actionIsLoading}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={(e) => {
-                const form = e.currentTarget.closest('.modal-content')?.querySelector('form') as HTMLFormElement
-                if (form) form.requestSubmit()
-              }}
-              disabled={actionIsLoading}
-            >
-              {actionIsLoading ? 'Saving...' : 'Save Changes'}
-            </button>
-          </div>
-        }
+        onSubmit={saveAction}
+        submitLabel="Save Changes"
+        submitIsLoading={actionIsLoading}
+        closeIsDisabled={actionIsLoading}
       >
         {actionItem && actionStatus && (
-          <form onSubmit={saveAction} className="form-grid">
+          <div className="form-grid">
+            {actionError ? (
+              <p className="error-text" role="alert">
+                {actionError}
+              </p>
+            ) : null}
             <p>
               <strong>Request:</strong> {actionItem.title}
+            </p>
+            <p>
+              <strong>Student:</strong> {actionItem.profiles?.full_name || 'Unknown'}
             </p>
             <p>
               <strong>Action:</strong> {actionStatus === 'approved' ? 'Approve' : 'Reject'}
             </p>
             <label>
-              Admin Notes
+              Admin Notes (leave empty to keep the existing note)
               <textarea
                 rows={4}
                 value={actionAdminNote}
                 onChange={(event) => setActionAdminNote(event.target.value)}
               />
             </label>
-          </form>
+          </div>
         )}
       </Modal>
 
@@ -272,83 +296,59 @@ export const RequestManagementPage = () => {
         isOpen={!!editingItem}
         title="Edit Request"
         onClose={closeEditModal}
-        footer={
-          <div className="modal-actions">
-            <button
-              type="button"
-              className="btn outline"
-              onClick={closeEditModal}
-              disabled={editIsLoading}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={(e) => {
-                const form = e.currentTarget.closest('.modal-content')?.querySelector('form') as HTMLFormElement
-                if (form) form.requestSubmit()
-              }}
-              disabled={editIsLoading}
-            >
-              {editIsLoading ? 'Saving...' : 'Save Changes'}
-            </button>
-          </div>
-        }
+        onSubmit={saveEdit}
+        submitLabel="Save Changes"
+        submitIsLoading={editIsLoading}
+        closeIsDisabled={editIsLoading}
       >
         {editingItem && (
-          <form onSubmit={saveEdit} className="form-grid">
+          <div className="form-grid">
+            {editError ? (
+              <p className="error-text" role="alert">
+                {editError}
+              </p>
+            ) : null}
             <label>
               Status
               <select
                 value={editStatus}
                 onChange={(event) => setEditStatus(event.target.value as ResourceRequest['status'])}
               >
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
+                {/* Every status is offered. The previous select listed only
+                    approved/rejected, so opening a 'fulfilled' request showed
+                    "approved" in the browser and saved that on submit. */}
+                {ALL_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {getRequestStatusLabel(status)}
+                  </option>
+                ))}
               </select>
             </label>
             <label>
-              Admin Notes
+              Admin Notes (leave empty to keep the existing note)
               <textarea
                 rows={4}
                 value={editAdminNote}
                 onChange={(event) => setEditAdminNote(event.target.value)}
               />
             </label>
-          </form>
+          </div>
         )}
       </Modal>
 
-      <Modal
+      <ConfirmDeleteModal
         isOpen={!!deletingItem}
         title="Delete Request"
-        onClose={closeDeleteModal}
-        footer={
-          <div className="modal-actions">
-            <button
-              type="button"
-              className="btn outline"
-              onClick={closeDeleteModal}
-              disabled={deleteIsLoading}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={confirmDelete}
-              disabled={deleteIsLoading}
-            >
-              {deleteIsLoading ? 'Deleting...' : 'Delete'}
-            </button>
-          </div>
-        }
-      >
-        <p>
-          Are you sure you want to delete this request? <strong>{deletingItem?.title || 'this request'}</strong>?
-        </p>
-      </Modal>
+        subject={deletingItem?.title || 'this request'}
+        isLoading={deleteIsLoading}
+        error={deleteError}
+        onConfirm={confirmDelete}
+        onClose={() => {
+          if (deleteIsLoading) return
+          setDeletingItem(null)
+          setDeleteError(null)
+        }}
+      />
     </div>
   )
 }

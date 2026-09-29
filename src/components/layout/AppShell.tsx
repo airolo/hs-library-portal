@@ -19,7 +19,7 @@ const studentNav: NavItem[] = [
 
 const adminNav: NavItem[] = [
   { label: 'Admin Dashboard', to: '/admin' },
-  { label: 'Registered Students', to: '/admin/attendance' },
+  { label: 'Registered Accounts', to: '/admin/attendance' },
   { label: 'Add Books/Journals', to: '/admin/resources' },
   { label: 'Thesis Management', to: '/admin/research' },
   { label: 'Suggestions Management', to: '/admin/requests' },

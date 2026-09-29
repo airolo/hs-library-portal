@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react'
 import { Card } from '../../components/ui/Card'
+import { useAsyncData } from '../../hooks/useAsyncData'
 import { announcementService } from '../../services/libraryService'
-import type { Announcement } from '../../types/domain'
 import { formatDate } from '../../utils/format'
 
 export const AnnouncementsPage = () => {
-  const [announcements, setAnnouncements] = useState<Announcement[]>([])
+  // Previously a failed request was unhandled, so the page confidently rendered
+  // "No announcements available yet." instead of surfacing the error.
+  const { data, loading, error, reload } = useAsyncData(
+    () => announcementService.list(),
+    'all',
+    'Announcements could not be loaded.',
+  )
 
-  useEffect(() => {
-    announcementService.list().then(setAnnouncements)
-  }, [])
+  const announcements = data ?? []
 
   return (
     <div className="page-grid">
@@ -19,7 +22,18 @@ export const AnnouncementsPage = () => {
       </header>
 
       <Card title="All Announcements and Events">
-        {announcements.length > 0 ? (
+        {error ? (
+          <div className="error-message" role="alert">
+            <p>{error}</p>
+            <button type="button" className="btn outline" onClick={reload}>
+              Try again
+            </button>
+          </div>
+        ) : loading ? (
+          <p className="empty-state" aria-busy="true">
+            Loading announcements...
+          </p>
+        ) : announcements.length > 0 ? (
           <ul className="list announcements-list">
             {announcements.map((item) => (
               <li key={item.id} className="announcement-item">

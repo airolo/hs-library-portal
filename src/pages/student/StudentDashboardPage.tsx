@@ -1,192 +1,138 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Card } from '../../components/ui/Card'
 import { StatCard } from '../../components/ui/StatCard'
-import { announcementService, feedbackService, requestService } from '../../services/libraryService'
+import { useAuth } from '../../hooks/useAuth'
+import { useAsyncData } from '../../hooks/useAsyncData'
+import {
+  announcementService,
+  feedbackService,
+  requestService,
+} from '../../services/libraryService'
 import type { Announcement, FeedbackReport, ResourceRequest } from '../../types/domain'
-import { formatDate } from '../../utils/format'
-import '../student/ActivitySummary.css'
+import { formatDateTime } from '../../utils/format'
+import {
+  getFeedbackCategoryLabel,
+  getFeedbackStatusBadgeClass,
+  getFeedbackStatusLabel,
+  getRequestStatusBadgeClass,
+  getRequestStatusLabel,
+} from '../../utils/labels'
+import './ActivitySummary.css'
+
+const SEVEN_DAYS_IN_MS = 7 * 24 * 60 * 60 * 1000
+
+const truncateText = (value: string, maxLength = 140) =>
+  value.length <= maxLength ? value : `${value.slice(0, maxLength)}...`
+
+const readDismissed = (storageKey: string) => {
+  try {
+    const saved = window.localStorage.getItem(storageKey)
+    const parsed = saved ? (JSON.parse(saved) as unknown) : []
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+interface DashboardData {
+  announcements: Announcement[]
+  requestCount: number
+  feedbackCount: number
+  requestNotifications: ResourceRequest[]
+  feedbackNotifications: FeedbackReport[]
+  /** Non-fatal failures, so one bad panel does not blank the whole dashboard. */
+  warnings: string[]
+}
 
 export const StudentDashboardPage = () => {
-  const [announcements, setAnnouncements] = useState<Announcement[]>([])
-  const [requestCount, setRequestCount] = useState(0)
-  const [feedbackCount, setFeedbackCount] = useState(0)
-  const [requestNotifications, setRequestNotifications] = useState<ResourceRequest[]>([])
-  const [feedbackNotifications, setFeedbackNotifications] = useState<FeedbackReport[]>([])
-  const [dismissedRequestNotificationIds, setDismissedRequestNotificationIds] = useState<string[]>(() => {
-    if (typeof window === 'undefined') {
-      return []
-    }
+  const { user } = useAuth()
+  const userId = user?.id ?? 'anonymous'
 
-    const saved = window.localStorage.getItem('dismissedRequestNotificationIds')
-    if (!saved) {
-      return []
-    }
+  // Dismissals are stored per account. A single shared key meant that on a
+  // shared or kiosk browser one student's dismissal silently suppressed another
+  // student's notifications, because the stored ids are Supabase UUIDs.
+  const requestDismissKey = `dismissedRequestNotificationIds:${userId}`
+  const feedbackDismissKey = `dismissedFeedbackNotificationIds:${userId}`
 
-    try {
-      return JSON.parse(saved) as string[]
-    } catch {
-      return []
-    }
-  })
-  const [dismissedFeedbackNotificationIds, setDismissedFeedbackNotificationIds] = useState<string[]>(() => {
-    if (typeof window === 'undefined') {
-      return []
-    }
-
-    const saved = window.localStorage.getItem('dismissedFeedbackNotificationIds')
-    if (!saved) {
-      return []
-    }
-
-    try {
-      return JSON.parse(saved) as string[]
-    } catch {
-      return []
-    }
-  })
-
-  useEffect(() => {
-    const load = async () => {
-      const [
-        announcementData,
-        requestTotal,
-        feedbackTotal,
-        requests,
-        feedbackReports,
-      ] = await Promise.all([
-        announcementService.listRecent(5),
-        requestService.countForCurrentUser(),
-        feedbackService.countForCurrentUser(),
-        requestService.listForCurrentUser(),
-        feedbackService.listForCurrentUser(),
-      ])
-
-      const now = Date.now()
-      const sevenDaysInMs = 7 * 24 * 60 * 60 * 1000
-      const newAnnouncements = announcementData.filter((item) => {
-        const createdAt = new Date(item.created_at).getTime()
-        return now - createdAt <= sevenDaysInMs
-      })
-
-      setAnnouncements(newAnnouncements)
-      setRequestCount(requestTotal)
-      setFeedbackCount(feedbackTotal)
-      setRequestNotifications(
-        requests
-          .filter((item) => item.status === 'approved' || item.status === 'rejected')
-          .slice(0, 5),
-      )
-      setFeedbackNotifications(
-        feedbackReports
-          .filter((item) => Boolean(item.admin_response?.trim()))
-          .slice(0, 5),
-      )
-    }
-
-    load()
-  }, [])
-
-  useEffect(() => {
-    window.localStorage.setItem(
-      'dismissedRequestNotificationIds',
-      JSON.stringify(dismissedRequestNotificationIds),
-    )
-  }, [dismissedRequestNotificationIds])
-
-  useEffect(() => {
-    window.localStorage.setItem(
-      'dismissedFeedbackNotificationIds',
-      JSON.stringify(dismissedFeedbackNotificationIds),
-    )
-  }, [dismissedFeedbackNotificationIds])
-
-  const getRequestStatusBadgeClass = (status: ResourceRequest['status']) => {
-    switch (status) {
-      case 'approved':
-        return 'status-approved'
-      case 'rejected':
-        return 'status-rejected'
-      default:
-        return ''
-    }
-  }
-
-  const getRequestStatusLabel = (status: ResourceRequest['status']) => {
-    if (status === 'rejected') {
-      return 'Rejected'
-    }
-    if (status === 'approved') {
-      return 'Approved'
-    }
-    return status.charAt(0).toUpperCase() + status.slice(1)
-  }
-
-  const getFeedbackCategoryLabel = (category: FeedbackReport['category']) => {
-    switch (category) {
-      case 'book_request':
-        return 'Book Request'
-      case 'journal_access':
-        return 'Resources Problem'
-      case 'repository_issue':
-        return 'Research Repository Issue'
-      case 'general_feedback':
-        return 'General Feedback'
-      case 'bug_report':
-        return 'System Bug Report'
-      default:
-        return category
-    }
-  }
-
-  const getFeedbackStatusBadgeClass = (status: FeedbackReport['status']) => {
-    switch (status) {
-      case 'resolved':
-      case 'closed':
-        return 'status-approved'
-      case 'new':
-      case 'in_review':
-        return 'status-pending'
-      default:
-        return ''
-    }
-  }
-
-  const getFeedbackStatusLabel = (status: FeedbackReport['status']) => {
-    switch (status) {
-      case 'new':
-        return 'New'
-      case 'in_review':
-        return 'In Review'
-      case 'resolved':
-        return 'Resolved'
-      case 'closed':
-        return 'Closed'
-      default:
-        return status
-    }
-  }
-
-  const truncateText = (value: string, maxLength = 140) => {
-    if (value.length <= maxLength) {
-      return value
-    }
-    return `${value.slice(0, maxLength)}...`
-  }
-
-  const dismissRequestNotification = (id: string) => {
-    setDismissedRequestNotificationIds((current) => [...current, id])
-  }
-
-  const dismissFeedbackNotification = (id: string) => {
-    setDismissedFeedbackNotificationIds((current) => [...current, id])
-  }
-
-  const visibleRequestNotifications = requestNotifications.filter(
-    (item) => !dismissedRequestNotificationIds.includes(item.id),
+  const [dismissedRequestIds, setDismissedRequestIds] = useState<string[]>(() =>
+    readDismissed(requestDismissKey),
+  )
+  const [dismissedFeedbackIds, setDismissedFeedbackIds] = useState<string[]>(() =>
+    readDismissed(feedbackDismissKey),
   )
 
-  const visibleFeedbackNotifications = feedbackNotifications.filter(
-    (item) => !dismissedFeedbackNotificationIds.includes(item.id),
+  const { data, loading, error, reload } = useAsyncData<DashboardData>(
+    async () => {
+      // allSettled instead of all: previously a single rejected request
+      // discarded every result, leaving every panel silently empty.
+      const [announcementResult, requestCountResult, feedbackCountResult, requestsResult, feedbackResult] =
+        await Promise.allSettled([
+          announcementService.listRecent(10),
+          requestService.countForCurrentUser(),
+          feedbackService.countForCurrentUser(),
+          requestService.listForCurrentUser(),
+          feedbackService.listForCurrentUser(),
+        ])
+
+      const warnings: string[] = []
+      const unwrap = <T,>(result: PromiseSettledResult<T>, label: string, fallback: T): T => {
+        if (result.status === 'fulfilled') return result.value
+        warnings.push(`${label} could not be loaded.`)
+        return fallback
+      }
+
+      const cutoff = Date.now() - SEVEN_DAYS_IN_MS
+      const announcements = unwrap(announcementResult, 'Announcements', []).filter(
+        (item) => {
+          const created = new Date(item.created_at).getTime()
+          return !Number.isNaN(created) && cutoff <= created
+        },
+      )
+
+      const requests = unwrap(requestsResult, 'Suggestions', [])
+      const feedback = unwrap(feedbackResult, 'Feedback reports', [])
+
+      return {
+        announcements,
+        requestCount: unwrap(requestCountResult, 'Suggestion count', 0),
+        feedbackCount: unwrap(feedbackCountResult, 'Feedback count', 0),
+        requestNotifications: requests
+          .filter((item) => item.status === 'approved' || item.status === 'rejected')
+          .slice(0, 5),
+        feedbackNotifications: feedback
+          .filter((item) => Boolean(item.admin_response?.trim()))
+          .slice(0, 5),
+        warnings,
+      }
+    },
+    `student-dashboard|${userId}`,
+    'Your dashboard could not be loaded.',
+  )
+
+  useEffect(() => {
+    window.localStorage.setItem(requestDismissKey, JSON.stringify(dismissedRequestIds))
+  }, [dismissedRequestIds, requestDismissKey])
+
+  useEffect(() => {
+    window.localStorage.setItem(feedbackDismissKey, JSON.stringify(dismissedFeedbackIds))
+  }, [dismissedFeedbackIds, feedbackDismissKey])
+
+  const dismissRequest = useCallback((id: string) => {
+    setDismissedRequestIds((current) => (current.includes(id) ? current : [...current, id]))
+  }, [])
+
+  const dismissFeedback = useCallback((id: string) => {
+    setDismissedFeedbackIds((current) => (current.includes(id) ? current : [...current, id]))
+  }, [])
+
+  const visibleRequestNotifications = useMemo(
+    () => (data?.requestNotifications ?? []).filter((item) => !dismissedRequestIds.includes(item.id)),
+    [data?.requestNotifications, dismissedRequestIds],
+  )
+
+  const visibleFeedbackNotifications = useMemo(
+    () => (data?.feedbackNotifications ?? []).filter((item) => !dismissedFeedbackIds.includes(item.id)),
+    [data?.feedbackNotifications, dismissedFeedbackIds],
   )
 
   return (
@@ -196,19 +142,46 @@ export const StudentDashboardPage = () => {
         <p>Access core library services and updates.</p>
       </header>
 
+      {error ? (
+        <div className="error-message" role="alert">
+          <p>{error}</p>
+          <button type="button" className="btn outline" onClick={reload}>
+            Try again
+          </button>
+        </div>
+      ) : null}
+
+      {data?.warnings.length ? (
+        <div className="warning-text" role="status">
+          {data.warnings.join(' ')}
+        </div>
+      ) : null}
+
       <section className="stats-grid">
-        <StatCard label="Resource Requests" value={requestCount} />
-        <StatCard label="Feedback Reports" value={feedbackCount} />
+        <StatCard
+          label="Resource Requests"
+          value={data?.requestCount ?? 0}
+          loading={loading}
+        />
+        <StatCard
+          label="Feedback Reports"
+          value={data?.feedbackCount ?? 0}
+          loading={loading}
+        />
       </section>
 
       <Card title="Latest Announcements">
-        {announcements.length > 0 ? (
+        {loading ? (
+          <p className="empty-state" aria-busy="true">
+            Loading announcements...
+          </p>
+        ) : data && data.announcements.length > 0 ? (
           <ul className="list">
-            {announcements.map((item) => (
+            {data.announcements.map((item) => (
               <li key={item.id}>
                 <strong>{item.title}</strong>
                 <p>{item.content}</p>
-                <small>{formatDate(item.event_date || item.created_at)}</small>
+                <small>{formatDateTime(item.event_date || item.created_at)}</small>
               </li>
             ))}
           </ul>
@@ -234,16 +207,16 @@ export const StudentDashboardPage = () => {
                         <button
                           type="button"
                           className="remove-button"
-                          onClick={() => dismissRequestNotification(request.id)}
-                          aria-label="Dismiss request notification"
+                          onClick={() => dismissRequest(request.id)}
+                          aria-label={`Dismiss notification for ${request.title}`}
                           title="Dismiss"
                         >
-                          X
+                          &times;
                         </button>
                       </div>
                     </div>
                     <div className="activity-item-details">
-                      <small>{formatDate(request.created_at)}</small>
+                      <small>{formatDateTime(request.created_at)}</small>
                       <p>{request.admin_notes || 'Your request status has been updated.'}</p>
                     </div>
                   </li>
@@ -269,16 +242,16 @@ export const StudentDashboardPage = () => {
                         <button
                           type="button"
                           className="remove-button"
-                          onClick={() => dismissFeedbackNotification(report.id)}
-                          aria-label="Dismiss feedback notification"
+                          onClick={() => dismissFeedback(report.id)}
+                          aria-label={`Dismiss response for ${getFeedbackCategoryLabel(report.category)}`}
                           title="Dismiss"
                         >
-                          X
+                          &times;
                         </button>
                       </div>
                     </div>
                     <div className="activity-item-details">
-                      <small>{formatDate(report.updated_at || report.created_at)}</small>
+                      <small>{formatDateTime(report.updated_at || report.created_at)}</small>
                       <p>{truncateText(report.admin_response || '')}</p>
                     </div>
                   </li>

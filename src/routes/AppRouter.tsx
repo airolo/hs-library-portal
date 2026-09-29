@@ -5,18 +5,18 @@ import { LoginPage } from '../pages/auth/LoginPage'
 import { RegisterPage } from '../pages/auth/RegisterPage'
 import { ForgotPasswordPage } from '../pages/auth/ForgotPasswordPage'
 import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage'
-import { AttendanceManagementPage } from '../pages/admin/AttendanceManagementPage'
+import { RegisteredStudentsPage } from '../pages/admin/RegisteredStudentsPage'
 import { ResearchManagementPage } from '../pages/admin/ResearchManagementPage'
 import { RequestManagementPage } from '../pages/admin/RequestManagementPage'
 import { AnnouncementManagementPage } from '../pages/admin/AnnouncementManagementPage'
-import { FeedbackManagementPage } from '../pages/admin/RoomManagementPage'
+import { FeedbackManagementPage } from '../pages/admin/FeedbackManagementPage'
+import { AddResourcesPage } from '../pages/admin/AddResourcesPage'
 import { StudentDashboardPage } from '../pages/student/StudentDashboardPage'
 import { BrowseResourcesPage } from '../pages/student/BrowseResourcesPage'
 import { ResearchRepositoryPage } from '../pages/student/ResearchRepositoryPage'
 import { ResourceRequestsPage } from '../pages/student/ResourceRequestsPage'
 import { AnnouncementsPage } from '../pages/student/AnnouncementsPage'
-import { FeedbackReportsPage } from '../pages/student/RoomReservationsPage'
-import { AddResourcesPage } from '../pages/admin/AddResourcesPage'
+import { FeedbackReportsPage } from '../pages/student/FeedbackReportsPage'
 
 export const AppRouter = () => {
   return (
@@ -80,10 +80,6 @@ export const AppRouter = () => {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="/student/rooms"
-          element={<Navigate to="/student/feedback" replace />}
-        />
 
         <Route
           path="/admin"
@@ -97,7 +93,7 @@ export const AppRouter = () => {
           path="/admin/attendance"
           element={
             <ProtectedRoute roles={['admin']}>
-              <AttendanceManagementPage />
+              <RegisteredStudentsPage />
             </ProtectedRoute>
           }
         />
@@ -140,10 +136,6 @@ export const AppRouter = () => {
               <FeedbackManagementPage />
             </ProtectedRoute>
           }
-        />
-        <Route
-          path="/admin/rooms"
-          element={<Navigate to="/admin/feedback" replace />}
         />
       </Route>
 

@@ -1,126 +1,132 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ActionIconButton } from '../../components/ui/ActionIconButton'
 import { Card } from '../../components/ui/Card'
+import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal'
 import { DataTable } from '../../components/ui/DataTable'
 import { Modal } from '../../components/ui/Modal'
+import { useAsyncData } from '../../hooks/useAsyncData'
 import { announcementService } from '../../services/libraryService'
 import type { Announcement } from '../../types/domain'
-import { formatDate } from '../../utils/format'
+import { formatDate, getErrorMessage } from '../../utils/format'
 
 export const AnnouncementManagementPage = () => {
-  const [entries, setEntries] = useState<Announcement[]>([])
-  const [editingEntry, setEditingEntry] = useState<Announcement | null>(null)
+  const { data, loading, error, reload } = useAsyncData(
+    () => announcementService.list(),
+    'announcements',
+    'Announcements could not be loaded.',
+  )
+
+  // Create and Edit use separate state. They previously shared title/content/
+  // eventDate, so opening the Edit modal overwrote an in-progress Create form and
+  // closing it wiped the Create form silently.
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
   const [eventDate, setEventDate] = useState('')
-  const [deleteEntry, setDeleteEntry] = useState<Announcement | null>(null)
+  const [createIsLoading, setCreateIsLoading] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
+
+  const [editingEntry, setEditingEntry] = useState<Announcement | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editContent, setEditContent] = useState('')
+  const [editEventDate, setEditEventDate] = useState('')
   const [editIsLoading, setEditIsLoading] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
+
+  const [deleteEntry, setDeleteEntry] = useState<Announcement | null>(null)
   const [deleteIsLoading, setDeleteIsLoading] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
-  const load = async () => {
-    const data = await announcementService.list()
-    setEntries(data)
-  }
+  const entries = data ?? []
 
-  useEffect(() => {
-    let mounted = true
-
-    const initialize = async () => {
-      const data = await announcementService.list()
-      if (mounted) {
-        setEntries(data)
-      }
-    }
-
-    void initialize()
-
-    return () => {
-      mounted = false
-    }
-  }, [])
-
-  const edit = (entry: Announcement) => {
+  const openEditModal = (entry: Announcement) => {
     setEditingEntry(entry)
-    setTitle(entry.title)
-    setContent(entry.content)
-    setEventDate(entry.event_date ? entry.event_date.slice(0, 10) : '')
+    setEditTitle(entry.title)
+    setEditContent(entry.content)
+    setEditEventDate(entry.event_date ? entry.event_date.slice(0, 10) : '')
+    setEditError(null)
   }
 
   const closeEditModal = () => {
-    if (editIsLoading) {
-      return
-    }
-
+    if (editIsLoading) return
     setEditingEntry(null)
-    setTitle('')
-    setContent('')
-    setEventDate('')
+    setEditError(null)
   }
 
   const saveEdit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!editingEntry) return
 
-    if (!editingEntry) {
-      return
-    }
-
+    setEditError(null)
     setEditIsLoading(true)
 
     try {
       await announcementService.update(editingEntry.id, {
-        title,
-        content,
-        event_date: eventDate || null,
+        title: editTitle.trim(),
+        content: editContent.trim(),
+        event_date: editEventDate || null,
       })
-      closeEditModal()
-      await load()
-    } finally {
+    } catch (saveCause) {
+      setEditError(getErrorMessage(saveCause, 'Failed to update the announcement.'))
       setEditIsLoading(false)
+      return
     }
+
+    setEditingEntry(null)
+    setEditIsLoading(false)
+    reload()
   }
 
-  const openDeleteModal = (entry: Announcement) => {
-    setDeleteEntry(entry)
-  }
+  const confirmDelete = async () => {
+    if (!deleteEntry) return
 
-  const closeDeleteModal = () => {
-    if (deleteIsLoading) {
+    setDeleteIsLoading(true)
+    setDeleteError(null)
+
+    try {
+      await announcementService.remove(deleteEntry.id)
+    } catch (deleteCause) {
+      setDeleteError(getErrorMessage(deleteCause, 'Failed to delete the announcement.'))
+      setDeleteIsLoading(false)
       return
     }
 
     setDeleteEntry(null)
-  }
-
-  const confirmDelete = async () => {
-    if (!deleteEntry) {
-      return
-    }
-
-    setDeleteIsLoading(true)
-
-    try {
-      await announcementService.remove(deleteEntry.id)
-      setDeleteEntry(null)
-      await load()
-    } finally {
-      setDeleteIsLoading(false)
-    }
+    setDeleteIsLoading(false)
+    reload()
   }
 
   const submitCreate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
 
-    await announcementService.create({
-      title,
-      content,
-      event_date: eventDate || null,
-    })
+    const trimmedTitle = title.trim()
+    const trimmedContent = content.trim()
+    if (!trimmedTitle || !trimmedContent) {
+      setCreateError('Both a title and content are required.')
+      return
+    }
 
-    setEditingEntry(null)
+    setCreateError(null)
+    setCreateIsLoading(true)
+
+    try {
+      // Previously unguarded, so a double-click created two identical entries
+      // and a failure produced no visible error at all.
+      await announcementService.create({
+        title: trimmedTitle,
+        content: trimmedContent,
+        event_date: eventDate || null,
+      })
+    } catch (saveCause) {
+      setCreateError(getErrorMessage(saveCause, 'Failed to publish the announcement.'))
+      setCreateIsLoading(false)
+      return
+    }
+
     setTitle('')
     setContent('')
     setEventDate('')
-    await load()
+    setCreateIsLoading(false)
+    reload()
   }
 
   return (
@@ -129,111 +135,135 @@ export const AnnouncementManagementPage = () => {
         <h2>Announcements and Events Management</h2>
         <p>Create, update, and delete announcement and event entries.</p>
       </header>
-       <Card title="Create Announcement/Event">
+
+      <Card title="Create Announcement/Event">
         <form className="form-grid" onSubmit={submitCreate}>
+          {createError ? (
+            <p className="error-text full-row" role="alert">
+              {createError}
+            </p>
+          ) : null}
           <label>
             Title
             <input required value={title} onChange={(event) => setTitle(event.target.value)} />
           </label>
           <label>
-             Date
+            Date
             <input type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} />
           </label>
           <label>
             Content
-            <textarea required rows={4} value={content} onChange={(event) => setContent(event.target.value)} />
+            <textarea
+              required
+              rows={4}
+              value={content}
+              onChange={(event) => setContent(event.target.value)}
+            />
           </label>
           <div className="actions">
-            <button className="btn" type="submit">
-              Publish
+            <button className="btn" type="submit" disabled={createIsLoading}>
+              {createIsLoading ? 'Publishing...' : 'Publish'}
             </button>
           </div>
         </form>
       </Card>
+
       <Card title="Published Entries">
         <div className="table-scroll-y">
           <DataTable
-            headers={['Title', 'Date', 'Content', 'Actions']}
-            rows={entries.map((entry) => [
-              <span className="announcement-table-title">{entry.title}</span>,
-              <span className="announcement-table-date">{formatDate(entry.event_date || entry.created_at)}</span>,
-              <p className="announcement-table-content">{entry.content}</p>,
-              <div className="table-actions announcement-table-actions" key={entry.id}>
-                <ActionIconButton icon="edit" label="Edit" onClick={() => edit(entry)} />
-                <ActionIconButton
-                  icon="delete"
-                  label="Delete"
-                  variant="danger"
-                  onClick={() => openDeleteModal(entry)}
-                />
-              </div>,
-            ])}
+            columns={['Title', 'Date', 'Content', 'Actions']}
+            rows={entries.map((entry) => ({
+              key: entry.id,
+              cells: [
+                <span key="title" className="announcement-table-title">
+                  {entry.title}
+                </span>,
+                <span key="date" className="announcement-table-date">
+                  {formatDate(entry.event_date || entry.created_at)}
+                </span>,
+                <p key="content" className="announcement-table-content">
+                  {entry.content}
+                </p>,
+                <div key="actions" className="table-actions announcement-table-actions">
+                  <ActionIconButton
+                    icon="edit"
+                    label={`Edit ${entry.title}`}
+                    onClick={() => openEditModal(entry)}
+                  />
+                  <ActionIconButton
+                    icon="delete"
+                    label={`Delete ${entry.title}`}
+                    variant="danger"
+                    onClick={() => {
+                      setDeleteError(null)
+                      setDeleteEntry(entry)
+                    }}
+                  />
+                </div>,
+              ],
+            }))}
+            caption="Published announcements and events"
+            loading={loading}
+            error={error}
+            emptyMessage="No announcements have been published."
           />
         </div>
       </Card>
-     
 
       <Modal
         isOpen={!!editingEntry}
         title="Edit Announcement/Event"
         onClose={closeEditModal}
-        footer={
-          <div className="modal-actions">
-            <button type="button" className="btn outline" onClick={closeEditModal} disabled={editIsLoading}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn"
-              disabled={editIsLoading}
-              onClick={(event) => {
-                const form = event.currentTarget.closest('.modal-content')?.querySelector('form') as HTMLFormElement
-                if (form) form.requestSubmit()
-              }}
-            >
-              {editIsLoading ? 'Saving...' : 'Save Changes'}
-            </button>
-          </div>
-        }
+        onSubmit={saveEdit}
+        submitLabel="Save Changes"
+        submitIsLoading={editIsLoading}
+        closeIsDisabled={editIsLoading}
       >
         {editingEntry && (
-          <form className="form-grid" onSubmit={saveEdit}>
+          <div className="form-grid">
+            {editError ? (
+              <p className="error-text" role="alert">
+                {editError}
+              </p>
+            ) : null}
             <label>
               Title
-              <input required value={title} onChange={(event) => setTitle(event.target.value)} />
+              <input required value={editTitle} onChange={(event) => setEditTitle(event.target.value)} />
             </label>
             <label>
               Event Date
-              <input type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} />
+              <input
+                type="date"
+                value={editEventDate}
+                onChange={(event) => setEditEventDate(event.target.value)}
+              />
             </label>
             <label>
               Content
-              <textarea required rows={4} value={content} onChange={(event) => setContent(event.target.value)} />
+              <textarea
+                required
+                rows={4}
+                value={editContent}
+                onChange={(event) => setEditContent(event.target.value)}
+              />
             </label>
-          </form>
+          </div>
         )}
       </Modal>
 
-      <Modal
+      <ConfirmDeleteModal
         isOpen={!!deleteEntry}
         title="Delete Announcement/Event"
-        onClose={closeDeleteModal}
-        footer={
-          <div className="modal-actions">
-            <button type="button" className="btn outline" onClick={closeDeleteModal} disabled={deleteIsLoading}>
-              Cancel
-            </button>
-            <button type="button" className="btn" onClick={confirmDelete} disabled={deleteIsLoading}>
-              {deleteIsLoading ? 'Deleting...' : 'Delete'}
-            </button>
-          </div>
-        }
-      >
-        <p>
-          Are you sure you want to delete <strong>{deleteEntry?.title || 'this announcement'}</strong>?
-        </p>
-      </Modal>
-
+        subject={deleteEntry?.title || 'this announcement'}
+        isLoading={deleteIsLoading}
+        error={deleteError}
+        onConfirm={confirmDelete}
+        onClose={() => {
+          if (deleteIsLoading) return
+          setDeleteEntry(null)
+          setDeleteError(null)
+        }}
+      />
     </div>
   )
 }
