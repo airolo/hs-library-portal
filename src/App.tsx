@@ -1,4 +1,5 @@
 import { BrowserRouter } from 'react-router-dom'
+import { Analytics } from '@vercel/analytics/react'
 import { AuthProvider } from './contexts/AuthContext'
 import { supabaseEnvError } from './lib/supabase'
 import { AppRouter } from './routes/AppRouter'
@@ -28,6 +29,7 @@ function App() {
       <AuthProvider>
         <AppRouter />
       </AuthProvider>
+      <Analytics />
     </BrowserRouter>
   )
 }
